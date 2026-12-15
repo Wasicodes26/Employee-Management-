@@ -1,32 +1,78 @@
 from django.conf import settings
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
+from django.db.models.functions import Lower
+
 from departments.models import Department
 from positions.models import Position
 
 
 class Employee(models.Model):
-    # Link to the login account (one user = one employee)
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        INACTIVE = "INACTIVE", "Inactive"
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="employee"
     )
-    employee_id = models.CharField(max_length=20, unique=True)
+    employee_id = models.CharField(max_length=50, unique=True)
+    first_name = models.CharField(max_length=150)
+    last_name = models.CharField(max_length=150)
     phone = models.CharField(max_length=20, blank=True)
     address = models.TextField(blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
-    hire_date = models.DateField()
-    salary = models.DecimalField(max_digits=10, decimal_places=2)
+    joining_date = models.DateField()
     department = models.ForeignKey(
-        Department, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name="employees",
+        Department, on_delete=models.PROTECT, related_name="employees"
     )
     position = models.ForeignKey(
-        Position, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name="employees",
+        Position, on_delete=models.PROTECT, related_name="employees"
     )
-    is_active = models.BooleanField(default=True)
+    salary = models.DecimalField(max_digits=12, decimal_places=2)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.ACTIVE
+    )
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(salary__gte=0),
+                name="employee_salary_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["ACTIVE", "INACTIVE"]),
+                name="employee_status_valid",
+            ),
+            models.UniqueConstraint(
+                Lower("employee_id"), name="employee_id_ci_uniq"
+            ),
+        ]
+
+    @property
+    def is_active(self):
+        return self.status == self.Status.ACTIVE
+
+    def clean(self):
+        super().clean()
+        if self.position_id and self.department_id:
+            if self.position.department_id != self.department_id:
+                raise ValidationError(
+                    {"position": "Position must belong to the selected department."}
+                )
+        if self.salary is not None and self.salary < 0:
+            raise ValidationError({"salary": "Salary must be non-negative."})
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            self.clean()
+            super().save(*args, **kwargs)
+            if self.status == self.Status.INACTIVE:
+                user = self.user
+                if user.is_active:
+                    user.is_active = False
+                    user.save(update_fields=["is_active"])
 
     def __str__(self):
         return f"{self.employee_id} - {self.user.username}"
-
-# Create your models here.

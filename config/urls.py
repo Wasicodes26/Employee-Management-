@@ -1,22 +1,36 @@
 from django.contrib import admin
 from django.urls import path, include
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenRefreshView
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularSwaggerView,
     SpectacularRedocView,
 )
 
-from accounts.views import RegisterView, UnassignedUserListView
+from accounts.views import (
+    ChangePasswordView,
+    CurrentUserView,
+    LoginView,
+    RegisterView,
+    UnassignedUserListView,
+)
 
 
 urlpatterns = [
     path("admin/", admin.site.urls),
 
-    # Login: send username + password, get tokens back
-    path("api/auth/login/", TokenObtainPairView.as_view()),
-    # Refresh: send the refresh token, get a new access token
-    path("api/auth/refresh/", TokenRefreshView.as_view()),
+    path("api/auth/login/", LoginView.as_view(), name="login"),
+    path(
+        "api/auth/token/refresh/",
+        TokenRefreshView.as_view(),
+        name="token_refresh",
+    ),
+    path(
+        "api/auth/change-password/",
+        ChangePasswordView.as_view(),
+        name="change_password",
+    ),
+    path("api/auth/me/", CurrentUserView.as_view(), name="current_user"),
 
     path("api/departments/", include("departments.urls")),
     path("api/positions/", include("positions.urls")),
@@ -28,6 +42,7 @@ urlpatterns = [
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
 
     path("api/employees/", include("employees.urls")),
+    path("api/reports/", include("reports.urls")),
 
     path("api/attendance/", include("attendance.urls")),
 
