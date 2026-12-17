@@ -39,7 +39,6 @@ class LoginView(generics.GenericAPIView):
         return Response({
             "access": str(refresh.access_token),
             "refresh": str(refresh),
-            "user": AuthUserSerializer(user).data,
         })
 
 

@@ -4,13 +4,11 @@ from .views import (
     EmployeeDetailView,
     EmployeeListCreateView,
     EmployeeAttendanceHistoryView,
-    MyProfileView,
 )
 
 urlpatterns = [
     path("", EmployeeListCreateView.as_view()),
-    path("me/", MyProfileView.as_view()),
-    path("<int:pk>/deactivate/", EmployeeDeactivateView.as_view()),
-    path("<int:pk>/attendance/", EmployeeAttendanceHistoryView.as_view()),
-    path("<int:pk>/", EmployeeDetailView.as_view()),
+    path("<str:employee_id>/deactivate/", EmployeeDeactivateView.as_view()),
+    path("<str:employee_id>/attendance/", EmployeeAttendanceHistoryView.as_view()),
+    path("<str:employee_id>/", EmployeeDetailView.as_view()),
 ]

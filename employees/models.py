@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -15,7 +17,9 @@ class Employee(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="employee"
     )
-    employee_id = models.CharField(max_length=50, unique=True)
+    employee_id = models.CharField(
+        max_length=50, unique=True, default=uuid.uuid4, editable=False
+    )
     first_name = models.CharField(max_length=150)
     last_name = models.CharField(max_length=150)
     phone = models.CharField(max_length=20, blank=True)
@@ -63,6 +67,14 @@ class Employee(models.Model):
                 )
         if self.salary is not None and self.salary < 0:
             raise ValidationError({"salary": "Salary must be non-negative."})
+        if (
+            self.date_of_birth is not None
+            and self.joining_date is not None
+            and self.joining_date <= self.date_of_birth
+        ):
+            raise ValidationError(
+                {"joining_date": "Joining date must be after date of birth."}
+            )
 
     def save(self, *args, **kwargs):
         with transaction.atomic():

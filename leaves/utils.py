@@ -22,10 +22,15 @@ def days_by_type(employee, year, status):
     """
     totals = {code: 0 for code, label in LeaveRequest.TYPE_CHOICES}
     leaves = LeaveRequest.objects.filter(
-        employee=employee, status=status, start_date__year=year
+        employee=employee,
+        status=status,
+        start_date__lte=datetime.date(year, 12, 31),
+        end_date__gte=datetime.date(year, 1, 1),
     )
     for leave in leaves:
-        totals[leave.leave_type] += len(working_days(leave.start_date, leave.end_date))
+        start = max(leave.start_date, datetime.date(year, 1, 1))
+        end = min(leave.end_date, datetime.date(year, 12, 31))
+        totals[leave.leave_type] += len(working_days(start, end))
     return totals
 
 

@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import F, Q
 from django.conf import settings
 from employees.models import Employee
 
@@ -14,6 +15,7 @@ class LeaveRequest(models.Model):
         ("PENDING", "Pending"),
         ("APPROVED", "Approved"),
         ("REJECTED", "Rejected"),
+        ("CANCELLED", "Cancelled"),
     ]
 
     employee = models.ForeignKey(
@@ -28,12 +30,20 @@ class LeaveRequest(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
         null=True, blank=True, related_name="reviewed_leaves",
     )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
     admin_comment = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         # Newest requests first
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__gte=F("start_date")),
+                name="leave_end_date_on_or_after_start",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.employee} - {self.leave_type} ({self.status})"

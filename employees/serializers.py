@@ -5,32 +5,97 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
 
+from departments.models import Department
+from positions.models import Position
+
 from .models import Employee
 
 User = get_user_model()
 
 
+class DepartmentNameField(serializers.CharField):
+    def to_representation(self, value):
+        return value.name
+
+
+class PositionTitleField(serializers.CharField):
+    def to_representation(self, value):
+        return value.title
+
+
 class EmployeeSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
+    employee_id = serializers.CharField(read_only=True)
+    department = DepartmentNameField()
+    position = PositionTitleField()
 
     class Meta:
         model = Employee
         fields = [
-            "id", "employee_id", "username", "email", "first_name", "last_name",
+            "employee_id", "username", "email", "first_name", "last_name",
             "phone", "address", "date_of_birth", "joining_date", "salary",
             "department", "position", "status", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["employee_id", "created_at", "updated_at"]
 
     def validate(self, data):
-        department = data.get("department", getattr(self.instance, "department", None))
-        position = data.get("position", getattr(self.instance, "position", None))
+        department_value = data.get(
+            "department", getattr(self.instance, "department", None)
+        )
+        position_value = data.get(
+            "position", getattr(self.instance, "position", None)
+        )
+        date_of_birth = data.get(
+            "date_of_birth", getattr(self.instance, "date_of_birth", None)
+        )
+        joining_date = data.get(
+            "joining_date", getattr(self.instance, "joining_date", None)
+        )
 
-        if position and department and position.department != department:
+        if (
+            date_of_birth is not None
+            and joining_date is not None
+            and date_of_birth >= joining_date
+        ):
             raise serializers.ValidationError(
-                "This position does not belong to the chosen department."
+                {"joining_date": "Joining date must be after date of birth."}
             )
+
+        department = department_value
+        if isinstance(department_value, str):
+            department = Department.objects.filter(
+                name__iexact=department_value.strip()
+            ).first()
+            if department is None:
+                raise serializers.ValidationError(
+                    {"department": "No department with this name exists."}
+                )
+
+        position = position_value
+        if isinstance(position_value, str):
+            position = Position.objects.filter(
+                department=department,
+                title__iexact=position_value.strip(),
+            ).first()
+            if position is None:
+                raise serializers.ValidationError(
+                    {
+                        "position":
+                            "No position with this title exists in that department."
+                    }
+                )
+
+        if position and department and position.department_id != department.pk:
+            raise serializers.ValidationError(
+                {"position": "This position does not belong to the chosen department."}
+            )
+
+        if "department" in data:
+            data["department"] = department
+        if "position" in data:
+            data["position"] = position
+
         return data
 
     @transaction.atomic
@@ -54,11 +119,13 @@ class EmployeeCreateSerializer(EmployeeSerializer):
 
     class Meta(EmployeeSerializer.Meta):
         fields = [
-            "id", "username", "email", "password", "employee_id", "first_name",
+            "username", "email", "password", "employee_id", "first_name",
             "last_name", "phone", "address", "date_of_birth", "joining_date",
             "salary", "department", "position", "status", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "status", "created_at", "updated_at"]
+        read_only_fields = [
+            "employee_id", "status", "created_at", "updated_at"
+        ]
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
@@ -68,11 +135,6 @@ class EmployeeCreateSerializer(EmployeeSerializer):
     def validate_email(self, value):
         if User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError("This email address is already registered.")
-        return value
-
-    def validate_employee_id(self, value):
-        if Employee.objects.filter(employee_id__iexact=value).exists():
-            raise serializers.ValidationError("This employee ID is already registered.")
         return value
 
     def validate(self, data):
@@ -111,7 +173,9 @@ class EmployeeCreateSerializer(EmployeeSerializer):
         return Employee.objects.create(user=user, **validated_data)
 
     def to_representation(self, instance):
-        return EmployeeSerializer(instance).data
+        data = EmployeeSerializer(instance).data
+        data.pop("salary", None)
+        return data
 
 
 class EmployeeSelfProfileSerializer(serializers.ModelSerializer):

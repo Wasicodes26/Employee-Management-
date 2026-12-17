@@ -8,6 +8,11 @@ from rest_framework import generics, status
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
+from drf_spectacular.utils import (
+    PolymorphicProxySerializer,
+    extend_schema,
+    extend_schema_view,
+)
 
 from config.pagination import ApiPagination
 from config.permissions import IsAdminRole
@@ -22,26 +27,24 @@ from .serializers import (
 
 User = get_user_model()
 
+EMPLOYEE_UPDATE_REQUEST_SCHEMA = PolymorphicProxySerializer(
+    component_name="EmployeeUpdateRequest",
+    serializers=[EmployeeSerializer, EmployeeSelfProfileSerializer],
+    resource_type_field_name=None,
+)
+
 
 class EmployeeDetailPermission(BasePermission):
     def has_permission(self, request, view):
-        if not request.user.is_authenticated:
-            return False
-        return (
-            request.method in ("GET", "HEAD", "OPTIONS")
-            or request.user.role == "ADMIN"
-        )
+        return request.user.is_authenticated
 
     def has_object_permission(self, request, view, obj):
-        return request.user.role == "ADMIN" or (
-            request.method in ("GET", "HEAD", "OPTIONS")
-            and obj.user_id == request.user.id
+        if request.user.role == "ADMIN":
+            return True
+        return (
+            obj.user_id == request.user.id
+            and request.method in ("GET", "HEAD", "OPTIONS", "PUT", "PATCH")
         )
-
-
-class EmployeeRolePermission(BasePermission):
-    def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.role == "EMPLOYEE"
 
 
 class EmployeeQuerysetMixin:
@@ -77,25 +80,33 @@ class EmployeeListCreateView(EmployeeQuerysetMixin, generics.ListCreateAPIView):
         return EmployeeSerializer
 
 
+@extend_schema_view(
+    put=extend_schema(
+        request=EMPLOYEE_UPDATE_REQUEST_SCHEMA,
+        description=(
+            "Admins can update employee fields. Employees can update only their "
+            "own profile fields."
+        ),
+    ),
+    patch=extend_schema(
+        request=EMPLOYEE_UPDATE_REQUEST_SCHEMA,
+        description=(
+            "Admins can update employee fields. Employees can update only their "
+            "own profile fields."
+        ),
+    ),
+)
 class EmployeeDetailView(EmployeeQuerysetMixin, generics.RetrieveUpdateAPIView):
-    serializer_class = EmployeeSerializer
     permission_classes = [EmployeeDetailPermission]
-
-
-class MyProfileView(generics.RetrieveUpdateAPIView):
-    permission_classes = [EmployeeRolePermission]
-    http_method_names = ["get", "patch", "head", "options"]
+    lookup_field = "employee_id"
 
     def get_serializer_class(self):
-        if self.request.method == "PATCH":
+        if (
+            getattr(self.request.user, "role", None) != "ADMIN"
+            and self.request.method in ("PUT", "PATCH")
+        ):
             return EmployeeSelfProfileSerializer
         return EmployeeSerializer
-
-    def get_object(self):
-        return get_object_or_404(
-            Employee.objects.select_related("user", "department", "position"),
-            user=self.request.user,
-        )
 
 
 class EmployeeDeactivateView(generics.GenericAPIView):
@@ -103,8 +114,10 @@ class EmployeeDeactivateView(generics.GenericAPIView):
     queryset = Employee.objects.select_related("user")
     serializer_class = EmployeeSerializer
 
-    def post(self, request, pk):
-        employee = get_object_or_404(self.get_queryset(), pk=pk)
+    def post(self, request, employee_id):
+        employee = get_object_or_404(
+            self.get_queryset(), employee_id=employee_id
+        )
         with transaction.atomic():
             Employee.objects.filter(pk=employee.pk).update(
                 status=Employee.Status.INACTIVE,
@@ -119,7 +132,7 @@ class EmployeeAttendanceHistoryView(generics.GenericAPIView):
     serializer_class = AttendanceSerializer
     pagination_class = ApiPagination
 
-    def get(self, request, pk):
+    def get(self, request, employee_id):
         employee = get_object_or_404(
             Employee.objects.prefetch_related(
                 Prefetch(
@@ -129,7 +142,7 @@ class EmployeeAttendanceHistoryView(generics.GenericAPIView):
                     ).order_by("-date"),
                 )
             ),
-            pk=pk,
+            employee_id=employee_id,
         )
         self.check_object_permissions(request, employee)
         page = self.paginate_queryset(employee.attendances.all())
